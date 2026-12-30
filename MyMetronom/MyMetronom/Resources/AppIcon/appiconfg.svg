@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-  <rect width="512" height="512" fill="#FFFFFF"/>
-  <circle cx="256" cy="256" r="180" fill="#512BD4"/>
+  <!-- Transparent background; content kept within safe zone for adaptive icon masks -->
+  <g>
+    <!-- base -->
+    <path d="M196 350 L316 350 L300 368 L212 368 Z" fill="#FFFFFF"/>
+    <!-- trapezoid body -->
+    <path d="M220 180 L292 180 L326 350 L186 350 Z" fill="#FFFFFF"/>
+    <!-- body shading -->
+    <path d="M256 180 L292 180 L326 350 L256 350 Z" fill="#E4D9FF"/>
+    <!-- pendulum pivot -->
+    <circle cx="256" cy="196" r="10" fill="#512BD4"/>
+    <!-- pendulum arm -->
+    <rect x="251" y="138" width="10" height="190" rx="5" transform="rotate(18 256 196)" fill="#512BD4"/>
+    <!-- pendulum weight -->
+    <rect x="238" y="168" width="36" height="16" rx="4" transform="rotate(18 256 196)" fill="#30A14E"/>
+  </g>
 </svg>

@@ -73,6 +73,7 @@ public sealed class RunStatsService : IRunStatsService
             var entry = new RunEntry
             {
                 StartUtc = cur.Ticks,
+                EndUtc = segmentEnd.Ticks,
                 DurationMs = (long)dur.TotalMilliseconds
             };
             await _conn!.InsertAsync(entry);
@@ -81,12 +82,33 @@ public sealed class RunStatsService : IRunStatsService
         }
     }
 
+    public async Task<IReadOnlyList<RunSession>> GetSessionsForDateAsync(DateOnly date)
+    {
+        await InitializeAsync();
+        var dayStart = date.ToDateTime(new TimeOnly(0, 0), DateTimeKind.Utc);
+        var dayEnd = dayStart.AddDays(1);
+        var sql = "SELECT StartUtc, EndUtc, DurationMs FROM RunEntry WHERE StartUtc >= ? AND StartUtc < ? ORDER BY StartUtc";
+        var rows = await _conn!.QueryAsync<RunEntry>(sql, dayStart.Ticks, dayEnd.Ticks);
+
+        var list = new List<RunSession>();
+        foreach (var r in rows)
+        {
+            var startDt = new DateTimeOffset(new DateTime(r.StartUtc, DateTimeKind.Utc));
+            var endDt = r.EndUtc > 0
+                ? new DateTimeOffset(new DateTime(r.EndUtc, DateTimeKind.Utc))
+                : startDt.AddMilliseconds(r.DurationMs);
+            list.Add(new RunSession { StartUtc = startDt, EndUtc = endDt });
+        }
+        return list;
+    }
+
     [Table("RunEntry")]
     private sealed class RunEntry
     {
         [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
         public long StartUtc { get; set; }
+        public long EndUtc { get; set; }
         public long DurationMs { get; set; }
     }
 }

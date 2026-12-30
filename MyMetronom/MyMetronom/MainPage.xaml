@@ -10,7 +10,7 @@
     </ContentPage.ToolbarItems>
 
     <ScrollView>
-        <VerticalStackLayout Spacing="12" Padding="16,16,16,0">
+        <VerticalStackLayout Spacing="12" Padding="16,16,16,0" MaximumWidthRequest="600" HorizontalOptions="Center">
             <Frame CornerRadius="12" HasShadow="False" Padding="0" BackgroundColor="Transparent">
                 <Grid Padding="0">
                     <BoxView x:Name="TickIndicator"
@@ -88,19 +88,27 @@
                 </Grid>
             </Frame>
 
-            <VerticalStackLayout Padding="0,8,0,16" Spacing="8">
-                <Label Text="YouTube" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Entry x:Name="YoutubeUrlEntry" Placeholder="YouTube URL 또는 동영상 ID 입력" TextChanged="OnYoutubeTextChanged" />
-                    <Button Grid.Column="1" Text="Load" Clicked="OnLoadYoutubeClicked" />
-                </Grid>
-                <WebView x:Name="YoutubeWebView" HeightRequest="360" IsVisible="False" />
-            </VerticalStackLayout>
+            <Frame CornerRadius="12" HasShadow="False" Padding="16" BackgroundColor="Transparent">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Timer" Style="{StaticResource Headline}" />
+                    <HorizontalStackLayout Spacing="8">
+                        <Button Text="10분" CommandParameter="10" Clicked="OnTimerPresetClicked" />
+                        <Button Text="20분" CommandParameter="20" Clicked="OnTimerPresetClicked" />
+                        <Button Text="30분" CommandParameter="30" Clicked="OnTimerPresetClicked" />
+                    </HorizontalStackLayout>
+                    <Label x:Name="TimerCountdownLabel" Text="00:00" FontSize="40" FontAttributes="Bold" HorizontalOptions="Center" />
+                    <Label x:Name="TimerEndLabel" Text="" HorizontalOptions="Center" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <Button x:Name="TimerCancelButton" Text="Cancel" Clicked="OnTimerCancelClicked" IsEnabled="False" />
+                        <Button Grid.Column="1" x:Name="TimerStopAlarmButton" Text="Stop Alarm" Clicked="OnStopAlarmClicked" IsEnabled="False" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Frame>
 
             <!-- Activity heatmap -->
             <VerticalStackLayout Padding="0,8,0,24" Spacing="8">
                 <Label Text="Activity" />
-                <controls:ActivityHeatmap x:Name="ActivityHeatmap" HeightRequest="120" />
+                <controls:ActivityHeatmap x:Name="ActivityHeatmap" HeightRequest="120" DaySelected="OnActivityDaySelected" />
             </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>

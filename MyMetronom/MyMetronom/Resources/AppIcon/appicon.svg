@@ -7,13 +7,19 @@
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="64" ry="64" fill="url(#bg)"/>
-  <g fill="#FFFFFF" opacity="0.1">
-    <circle cx="128" cy="128" r="48"/>
-    <circle cx="384" cy="180" r="36"/>
-    <circle cx="180" cy="360" r="28"/>
-  </g>
+  <!-- Metronome body -->
   <g>
-    <circle cx="256" cy="256" r="160" fill="#FFFFFF" opacity="0.15"/>
-    <text x="50%" y="50%" font-family="Segoe UI, Arial, sans-serif" font-size="200" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">M</text>
+    <!-- base -->
+    <path d="M176 400 L336 400 L316 420 L196 420 Z" fill="#FFFFFF"/>
+    <!-- trapezoid body -->
+    <path d="M206 150 L306 150 L350 400 L162 400 Z" fill="#FFFFFF"/>
+    <!-- body shading -->
+    <path d="M256 150 L306 150 L350 400 L256 400 Z" fill="#E4D9FF"/>
+    <!-- pendulum pivot -->
+    <circle cx="256" cy="170" r="12" fill="#512BD4"/>
+    <!-- pendulum arm -->
+    <rect x="251" y="100" width="10" height="230" rx="5" transform="rotate(18 256 170)" fill="#512BD4"/>
+    <!-- pendulum weight -->
+    <rect x="236" y="140" width="40" height="20" rx="4" transform="rotate(18 256 170)" fill="#30A14E"/>
   </g>
 </svg>

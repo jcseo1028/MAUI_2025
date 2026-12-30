@@ -15,6 +15,8 @@ public sealed class ActivityHeatmap : GraphicsView
 
     private readonly HeatmapDrawable _drawable = new();
 
+    public event EventHandler<DateOnly>? DaySelected;
+
     public ActivityHeatmap()
     {
         Drawable = _drawable;
@@ -33,6 +35,19 @@ public sealed class ActivityHeatmap : GraphicsView
             }
         };
         GestureRecognizers.Add(ptr);
+
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, e) =>
+        {
+            var p = e.GetPosition(this);
+            if (p is Point point)
+            {
+                var date = _drawable.HitTestDate(new PointF((float)point.X, (float)point.Y));
+                if (date is DateOnly d)
+                    DaySelected?.Invoke(this, d);
+            }
+        };
+        GestureRecognizers.Add(tap);
     }
 
     public DateOnly StartDate
@@ -99,6 +114,30 @@ public sealed class ActivityHeatmap : GraphicsView
             _hoverDate = null;
             _hoverValue = TimeSpan.Zero;
             _hoverCell = default;
+        }
+
+        public DateOnly? HitTestDate(PointF p)
+        {
+            if (_columns <= 0 || _cell <= 0)
+                return null;
+
+            var relX = p.X - _originX;
+            var relY = p.Y - _originY;
+            if (relX < 0 || relY < 0) return null;
+
+            int col = (int)(relX / (_cell + _gap));
+            int row = (int)(relY / (_cell + _gap));
+
+            if (col < 0 || col >= _columns || row < 0 || row >= _rows) return null;
+
+            float cellX = col * (_cell + _gap);
+            float cellY = row * (_cell + _gap);
+            if (relX > cellX + _cell || relY > cellY + _cell) return null;
+
+            var date = _firstSunday.AddDays(col * 7 + row);
+            if (date < Start || date > End) return null;
+
+            return date;
         }
 
         public void UpdateHover(PointF p)

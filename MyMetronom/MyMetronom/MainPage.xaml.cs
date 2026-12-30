@@ -10,24 +10,30 @@ namespace MyMetronom
     {
         private const string PrefBpm = "pref_bpm";
         private const string PrefSubdivision = "pref_subdivision";
-        private const string PrefYoutube = "pref_youtube";
         private const string PrefFlash = "pref_flash";
         private const string PrefAccumMs = "pref_accum_ms";
         private const string PrefLastDate = "pref_last_date";
 
         private readonly IMetronomeService _metronome;
         private readonly IRunStatsService _stats;
+        private readonly IBeepService _beep;
         private bool _flash;
         private bool _flashEnabled;
 
         private DateTimeOffset? _sessionStartUtc;
         private long _accumulatedMs;
 
+        private IDispatcherTimer? _countdownTimer;
+        private DateTimeOffset? _timerEndUtc;
+        private bool _timerStartedMetronome;
+        private CancellationTokenSource? _alarmCts;
+
         public MainPage()
         {
             InitializeComponent();
             _metronome = ServiceHelper.GetRequiredService<IMetronomeService>();
             _stats = ServiceHelper.GetRequiredService<IRunStatsService>();
+            _beep = ServiceHelper.GetRequiredService<IBeepService>();
 
             // restore
             var bpm = Preferences.Get(PrefBpm, _metronome.Bpm);
@@ -37,10 +43,6 @@ namespace MyMetronom
 
             var subIndex = Preferences.Get(PrefSubdivision, 0);
             SetSubdivisionByIndex(subIndex);
-
-            var yt = Preferences.Get(PrefYoutube, string.Empty);
-            if (!string.IsNullOrEmpty(yt))
-                YoutubeUrlEntry.Text = yt;
 
             _flashEnabled = Preferences.Get(PrefFlash, true);
             TickIndicator.IsVisible = _flashEnabled;
@@ -199,75 +201,185 @@ namespace MyMetronom
             }
         }
 
-        private void OnYoutubeTextChanged(object? sender, TextChangedEventArgs e)
+        private void OnTimerPresetClicked(object sender, EventArgs e)
         {
-            Preferences.Set(PrefYoutube, e.NewTextValue ?? string.Empty);
-        }
-
-        private void OnLoadYoutubeClicked(object? sender, EventArgs e)
-        {
-            var input = YoutubeUrlEntry.Text?.Trim();
-            if (string.IsNullOrEmpty(input))
+            if (sender is not Button btn || btn.CommandParameter is not string paramStr ||
+                !int.TryParse(paramStr, out var minutes))
                 return;
 
-            var videoId = ExtractYouTubeVideoId(input);
-            if (string.IsNullOrEmpty(videoId))
+            StartTimer(TimeSpan.FromMinutes(minutes));
+        }
+
+        private void StartTimer(TimeSpan duration)
+        {
+            // Cancel any previous alarm/timer state
+            StopAlarmSound();
+            _countdownTimer?.Stop();
+
+            _timerEndUtc = DateTimeOffset.Now.Add(duration);
+            TimerEndLabel.Text = $"\uc885\ub8cc \uc608\uc815: {_timerEndUtc.Value.LocalDateTime:HH:mm}";
+            TimerCancelButton.IsEnabled = true;
+
+            // Start metronome together with the timer at the currently selected BPM
+            if (!_metronome.IsRunning)
             {
-                YoutubeWebView.Source = null;
-                YoutubeWebView.IsVisible = false;
+                var bpm = (int)Math.Round(BpmSlider.Value);
+                _metronome.Start(bpm);
+                StartStopButton.Text = "Stop";
+                _sessionStartUtc = DateTimeOffset.UtcNow;
+                _timerStartedMetronome = true;
+            }
+            else
+            {
+                _timerStartedMetronome = false;
+            }
+
+            _countdownTimer = Dispatcher.CreateTimer();
+            _countdownTimer.Interval = TimeSpan.FromSeconds(1);
+            _countdownTimer.Tick += OnCountdownTick;
+            _countdownTimer.Start();
+
+            UpdateCountdownLabel();
+        }
+
+        private void OnCountdownTick(object? sender, EventArgs e)
+        {
+            if (_timerEndUtc is null)
+                return;
+
+            var remaining = _timerEndUtc.Value - DateTimeOffset.Now;
+            if (remaining <= TimeSpan.Zero)
+            {
+                TimerCountdownLabel.Text = "00:00";
+                OnTimerElapsed();
                 return;
             }
 
-            var embedUrl = $"https://www.youtube.com/embed/{videoId}?rel=0&modestbranding=1&playsinline=1";
-            var html = $@"<html>
-<head><meta name='viewport' content='width=device-width, initial-scale=1'></head>
-<body style='margin:0;padding:0;background-color:black;'>
-<iframe width='100%' height='100%' src='{embedUrl}' frameborder='0'
-allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
-allowfullscreen></iframe>
-</body>
-</html>";
-
-            YoutubeWebView.Source = new HtmlWebViewSource { Html = html };
-            YoutubeWebView.IsVisible = true;
+            UpdateCountdownLabel(remaining);
         }
 
-        private static string? ExtractYouTubeVideoId(string input)
+        private void UpdateCountdownLabel(TimeSpan? remainingOverride = null)
         {
-            if (input.Length >= 10 && input.Length <= 20 && !input.Contains(' ') && !input.Contains('/'))
-                return input;
+            var remaining = remainingOverride ?? (_timerEndUtc is DateTimeOffset end ? end - DateTimeOffset.Now : TimeSpan.Zero);
+            if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+            TimerCountdownLabel.Text = remaining.TotalHours >= 1
+                ? $"{(int)remaining.TotalHours:00}:{remaining.Minutes:00}:{remaining.Seconds:00}"
+                : $"{remaining.Minutes:00}:{remaining.Seconds:00}";
+        }
 
-            if (Uri.TryCreate(input, UriKind.Absolute, out var uri))
+        private async void OnTimerElapsed()
+        {
+            _countdownTimer?.Stop();
+            _countdownTimer = null;
+            _timerEndUtc = null;
+            TimerCancelButton.IsEnabled = false;
+            TimerEndLabel.Text = string.Empty;
+
+            // Stop metronome if the timer itself started it (or if still running)
+            if (_metronome.IsRunning)
             {
-                if (uri.Host.Contains("youtube.com", StringComparison.OrdinalIgnoreCase))
+                _metronome.Stop();
+                StartStopButton.Text = "Start";
+                TickIndicator.Opacity = 0.29;
+
+                var end = DateTimeOffset.UtcNow;
+                if (_sessionStartUtc is DateTimeOffset start)
                 {
-                    var q = uri.Query;
-                    if (!string.IsNullOrEmpty(q))
+                    var durMs = (long)(end - start).TotalMilliseconds;
+                    if (durMs > 0)
                     {
-                        var pairs = q.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
-                        foreach (var p in pairs)
-                        {
-                            var kv = p.Split('=', 2);
-                            if (kv.Length == 2 && kv[0].Equals("v", StringComparison.OrdinalIgnoreCase))
-                                return Uri.UnescapeDataString(kv[1]);
-                        }
+                        _accumulatedMs += durMs;
+                        Preferences.Set(PrefAccumMs, _accumulatedMs);
+                        try { await _stats.AddAsync(start, end); } catch { }
                     }
-
-                    var segs = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-                    if (segs.Length >= 2 && (segs[0].Equals("embed", StringComparison.OrdinalIgnoreCase) ||
-                                             segs[0].Equals("shorts", StringComparison.OrdinalIgnoreCase)))
-                        return segs[1];
                 }
-
-                if (uri.Host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase))
-                {
-                    var id = uri.AbsolutePath.Trim('/');
-                    if (!string.IsNullOrWhiteSpace(id))
-                        return id;
-                }
+                _sessionStartUtc = null;
+                UpdateRuntimeLabel();
+                await LoadHeatmapAsync();
             }
+            _timerStartedMetronome = false;
 
-            return null;
+            TriggerAlarm();
+        }
+
+        private void OnTimerCancelClicked(object sender, EventArgs e)
+        {
+            _countdownTimer?.Stop();
+            _countdownTimer = null;
+            _timerEndUtc = null;
+            TimerCancelButton.IsEnabled = false;
+            TimerEndLabel.Text = string.Empty;
+            TimerCountdownLabel.Text = "00:00";
+
+            if (_timerStartedMetronome && _metronome.IsRunning)
+            {
+                _metronome.Stop();
+                StartStopButton.Text = "Start";
+                TickIndicator.Opacity = 0.29;
+                _sessionStartUtc = null;
+                UpdateRuntimeLabel();
+            }
+            _timerStartedMetronome = false;
+        }
+
+        private void TriggerAlarm()
+        {
+            TimerStopAlarmButton.IsEnabled = true;
+
+            try
+            {
+#if ANDROID || IOS
+                Microsoft.Maui.Devices.Vibration.Default.Vibrate(TimeSpan.FromSeconds(1));
+#endif
+            }
+            catch { }
+
+            _alarmCts?.Cancel();
+            _alarmCts = new CancellationTokenSource();
+            var token = _alarmCts.Token;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!token.IsCancellationRequested)
+                    {
+                        _beep.Beep(200);
+                        await Task.Delay(500, token);
+                    }
+                }
+                catch (TaskCanceledException) { }
+            }, token);
+        }
+
+        private void StopAlarmSound()
+        {
+            _alarmCts?.Cancel();
+            _alarmCts = null;
+            TimerStopAlarmButton.IsEnabled = false;
+            try
+            {
+#if ANDROID || IOS
+                Microsoft.Maui.Devices.Vibration.Default.Cancel();
+#endif
+            }
+            catch { }
+        }
+
+        private void OnStopAlarmClicked(object sender, EventArgs e)
+        {
+            StopAlarmSound();
+        }
+
+        private async void OnActivityDaySelected(object? sender, DateOnly date)
+        {
+            try
+            {
+                var sessions = await _stats.GetSessionsForDateAsync(date);
+                var popup = new SessionsPopup(date, sessions);
+                await this.ShowPopupAsync(popup);
+            }
+            catch { }
         }
 
         private async void OnSettingsClicked(object sender, EventArgs e)
